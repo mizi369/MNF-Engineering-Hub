@@ -58,7 +58,8 @@ import Payroll from './components/Payroll';
 import Sales from './components/Sales';
 import { db, TABLES } from './lib/db';
 import { socket } from './service/socket';
-import { testConnection } from './service/firebase';
+import { auth, testConnection } from './service/firebase';
+import { signInAnonymously } from 'firebase/auth';
 import { Booking } from './types';
 
 interface SidebarLinkProps {
@@ -249,11 +250,36 @@ const App: React.FC = () => {
     // STARTUP SYNC
     const initSystem = async () => {
         setIsLoading(true);
-        await db.init(); // Fetch data from Firestore (Sync from Cloud)
-        await testConnection(); 
-        setIsLoading(false);
-        checkStatus();
-        await syncLiveSlotsToAi();
+        
+        // Ensure we are signed into Firebase to satisfy security rules for reads
+        if (!auth.currentUser) {
+            try {
+                await signInAnonymously(auth);
+                console.log('[FIREBASE] Signed in anonymously');
+            } catch (e) {
+                console.error('[FIREBASE] Anonymous sign-in failed', e);
+            }
+        }
+
+        const timeout = setTimeout(() => {
+          if (isLoading) {
+            console.warn('[SYSTEM] Startup taking longer than expected. Bypassing loading screen.');
+            setIsLoading(false);
+          }
+        }, 6000); // 6s absolute timeout
+
+        try {
+          const { db: appDb } = await import('./lib/db');
+          await appDb.init(); // Fetch data from Firestore
+          await testConnection(); 
+        } catch (e) {
+          console.error('[SYSTEM] Data initialization failed', e);
+        } finally {
+          clearTimeout(timeout);
+          setIsLoading(false);
+          checkStatus();
+          await syncLiveSlotsToAi();
+        }
 
         // Fetch Admin Info from Backend
         fetch('/api/admin')
@@ -466,6 +492,15 @@ const App: React.FC = () => {
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
     socket.on('stage-update', handleStageUpdate);
+    socket.on('whatsapp-status', (data: { isReady: boolean; qrCode: string | null; profilePicUrl: string | null }) => {
+        setWaStatus(data.isReady ? 'READY' : (data.qrCode ? 'QR RECEIVED' : 'OFFLINE'));
+        setIsBotActive(data.isReady);
+        localStorage.setItem('wa_connected', data.isReady ? 'true' : 'false');
+        if (data.profilePicUrl) {
+            setAdminImage(data.profilePicUrl);
+            localStorage.setItem('mnf_admin_image', data.profilePicUrl);
+        }
+    });
     socket.on('ai-config-update', handleAiConfig);
     socket.on('admin-info', handleAdminInfo); 
     socket.on('ai-booking-confirmed', handleAutoBooking);
@@ -654,7 +689,7 @@ const App: React.FC = () => {
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
-                    className="absolute inset-0 z-50 bg-slate-950/40 backdrop-blur-[2px] pointer-events-none flex items-start justify-center pt-20"
+                    className="absolute top-0 left-0 right-0 z-50 pointer-events-none flex items-start justify-center pt-10"
                   >
                      <motion.div 
                        initial={{ opacity: 0, y: -20 }}

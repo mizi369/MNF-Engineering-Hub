@@ -5,8 +5,8 @@
   "main": "service.js",
   "type": "module",
   "scripts": {
-    "start": "tsx service.ts",
-    "dev": "tsx service.ts",
+    "start": "tsx server.ts",
+    "dev": "tsx server.ts",
     "build": "vite build",
     "vercel-build": "vite build",
     "lint": "tsc --noEmit"
