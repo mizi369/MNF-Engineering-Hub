@@ -249,11 +249,27 @@ const App: React.FC = () => {
     // STARTUP SYNC
     const initSystem = async () => {
         setIsLoading(true);
-        await db.init(); // Fetch data from Firestore (Sync from Cloud)
-        await testConnection(); 
-        setIsLoading(false);
+        // Hard cap the loading screen so the UI never stalls on a dark screen
+        // if Firestore is unreachable, blocked by rules, or slow.
+        const loadingTimeout = setTimeout(() => setIsLoading(false), 6000);
+        try {
+            const initWithTimeout = Promise.race([
+                db.init(),
+                new Promise((resolve) => setTimeout(resolve, 5000)),
+            ]);
+            await initWithTimeout;
+            await Promise.race([
+                testConnection(),
+                new Promise((resolve) => setTimeout(resolve, 2000)),
+            ]);
+        } catch (e) {
+            console.error('[SYSTEM] Init error (non-fatal, continuing):', e);
+        } finally {
+            clearTimeout(loadingTimeout);
+            setIsLoading(false);
+        }
         checkStatus();
-        await syncLiveSlotsToAi();
+        void syncLiveSlotsToAi();
 
         // Fetch Admin Info from Backend
         fetch('/api/admin')
@@ -650,22 +666,16 @@ const App: React.FC = () => {
            <div className={`flex-1 overflow-auto custom-scrollbar p-2 sm:p-4 md:p-5 lg:p-6 ${isSidebarOpen ? 'pl-2 sm:pl-4 md:pl-6' : ''} relative`}>
               <AnimatePresence>
                 {!isSocketConnected && (
-                  <motion.div 
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    className="absolute inset-0 z-50 bg-slate-950/40 backdrop-blur-[2px] pointer-events-none flex items-start justify-center pt-20"
+                  <motion.div
+                    initial={{ opacity: 0, y: -20 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -20 }}
+                    className="absolute top-3 left-1/2 -translate-x-1/2 z-50 pointer-events-none"
                   >
-                     <motion.div 
-                       initial={{ opacity: 0, y: -20 }}
-                       animate={{ opacity: 1, y: 0 }}
-                       className="bg-red-500 text-white px-4 py-2 rounded-xl shadow-2xl flex items-center gap-2 border border-red-400/50 pointer-events-auto"
-                     >
-                       <WifiOff size={16} className="animate-pulse" />
-                       <div>
-                         <p className="text-[10px] font-black uppercase tracking-widest leading-none">Sistem Offline</p>
-                       </div>
-                     </motion.div>
+                     <div className="bg-red-500/90 text-white px-3 py-1.5 rounded-lg shadow-xl flex items-center gap-2 border border-red-400/50 pointer-events-auto">
+                       <WifiOff size={12} className="animate-pulse" />
+                       <p className="text-[10px] font-black uppercase tracking-widest leading-none">Sistem Offline</p>
+                     </div>
                   </motion.div>
                 )}
               </AnimatePresence>
